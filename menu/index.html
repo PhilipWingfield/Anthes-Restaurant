@@ -25,6 +25,7 @@
 <meta name="twitter:image" content="https://anthesrestaurant.com/food_7.jpg">
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="apple-touch-icon" href="/favicon.png">
+<script src="/ads.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Montserrat:wght@200;300;400;500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Manrope:wght@200;300;400;500&display=swap" rel="stylesheet">
@@ -505,20 +506,6 @@ footer{padding:2rem 1rem;border-top:1px solid var(--line);text-align:center;colo
   </div>
 </main>
 
-<footer><p>© 2026 Anthes Restaurant · All Rights Reserved</p></footer>
-<script>
-(function(){
-  function fireTracking(eventName, label){
-    if (window.gtag) { window.gtag('event', eventName, { event_category: 'conversion', event_label: label, transport_type: 'beacon' }); }
-    if (window.plausible) { window.plausible(eventName, { props: { label: label } }); }
-    if (window.dataLayer) { window.dataLayer.push({ event: 'conversion_click', conversion_type: eventName, conversion_label: label }); }
-  }
-  document.addEventListener('click', function(e){
-    var node = e.target.closest('[data-track]');
-    if (!node) return;
-    fireTracking(node.getAttribute('data-track'), node.getAttribute('data-track-label') || (node.textContent || '').trim());
-  });
-})();
-</script>
+<footer><p>© 2026 Anthes Restaurant · All Rights Reserved · <a href="/cookies/" style="color:inherit">Cookies</a><span data-ads-settings hidden> · <button type="button" class="ads-settings">Cookie settings</button></span></p></footer>
 </body>
 </html>
