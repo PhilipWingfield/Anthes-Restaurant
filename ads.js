@@ -1,25 +1,30 @@
 /*
- * Google Ads on anthesrestaurant.com, with Consent Mode v2.
+ * Google Ads and Google Analytics 4 on anthesrestaurant.com, with Consent
+ * Mode v2.
  *
  * Bookings happen on anthes.e-maitr.com, which reports each one to Google
- * Ads itself. This file does three things on the website:
+ * Ads (and to GA4) itself. This file does four things on the website:
  *
- *  1. Carries the ad that brought the guest (utm_* and Google's click ID) on
- *     to the booking page through the Reserve links, so the booking is
- *     credited to that ad. This needs no cookie and works even with no ID.
- *  2. When ADS_ID is set: loads Google's tag with every consent signal
- *     denied, and asks once with a banner. Only Accept grants them.
- *  3. Reports nothing itself. The booking is the conversion, and it is
- *     counted once, on the booking page. A Reserve click is not a booking.
+ *  1. Works out where the guest came from: the link's utm_* tags and
+ *     Google's click ID, or, for an untagged visit, the site that sent them
+ *     (Google search, Instagram, TripAdvisor…). It carries that on to the
+ *     booking page through the Reserve links, so Maîtr → Marketing credits
+ *     the booking to it. This needs no cookie.
+ *  2. Loads Google's tag with every consent signal denied, and asks once
+ *     with a banner. Only Accept grants them.
+ *  3. Counts visits in GA4, plus a few clicks that show intent: Reserve,
+ *     phone, directions, email, menu. These are not conversions: the booking
+ *     is, and it is counted once, on the booking page.
  *
- * To switch Google Ads on, put the account's conversion ID below
- * (Google Ads → Goals → Conversions → the booking action → Tag setup).
- * It is the same AW- ID entered in Maîtr's Settings → Google Ads.
+ * ADS_ID is the conversion ID from Google Ads (Goals → Conversions), the same
+ * one entered in Maîtr's Settings → Google Ads. GA_ID is the measurement ID
+ * from Analytics → Admin → Data streams, the same one entered in Maîtr.
  */
 (function () {
   'use strict';
 
   var ADS_ID = 'AW-18134869518';
+  var GA_ID = 'G-S33V9YPCXQ';
 
   var BOOKING_HOST = 'anthes.e-maitr.com';
   var CONSENT_KEY = 'anthes_ads_consent';
@@ -29,7 +34,9 @@
   var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];
   var CLICK_KEYS = ['gclid', 'gbraid', 'wbraid'];
 
-  var adsOn = /^AW-\d{6,14}$/.test(ADS_ID);
+  var adsId = /^AW-\d{6,14}$/.test(ADS_ID) ? ADS_ID : '';
+  var gaId = /^G-[A-Z0-9]{4,15}$/.test(GA_ID) ? GA_ID : '';
+  var adsOn = !!(adsId || gaId);
   var greek = (document.documentElement.lang || '').toLowerCase().indexOf('el') === 0;
 
   function read(store, key) {
@@ -58,10 +65,43 @@
   UTM_KEYS.forEach(function (k) { var v = params.get(k); if (v) utm[k] = v.slice(0, 200); });
   CLICK_KEYS.forEach(function (k) { var v = params.get(k); if (v) click[k] = v.slice(0, 256); });
 
+  // An untagged visit is credited to the site that sent it, by host only.
+  if (!Object.keys(utm).length && !Object.keys(click).length && !params.get('fbclid') &&
+      !read('sessionStorage', UTM_KEY)) {
+    utm = fromReferrer(document.referrer);
+  }
+
   // The campaign is kept for this visit, so a guest who reads the menu first
   // still books under it; the latest ad wins.
   if (Object.keys(utm).length) write('sessionStorage', UTM_KEY, utm);
   else utm = read('sessionStorage', UTM_KEY) || {};
+
+  /**
+   * utm tags for the site a visitor came from: search engines as "organic",
+   * social networks as "social", any other site as "referral". Nothing for a
+   * typed address, a bookmark, this site itself or the booking pages.
+   */
+  function fromReferrer(ref) {
+    var host;
+    try { host = new URL(ref).hostname.toLowerCase(); } catch (e) { return {}; }
+    host = host.replace(/^www\./, '');
+    var own = window.location.hostname.replace(/^www\./, '');
+    if (!host || host === own || host === BOOKING_HOST) return {};
+    var SEARCH = [
+      [/(^|\.)google\.[a-z.]+$/, 'google'], [/(^|\.)bing\.com$/, 'bing'], [/(^|\.)duckduckgo\.com$/, 'duckduckgo'],
+      [/(^|\.)yahoo\.[a-z.]+$/, 'yahoo'], [/(^|\.)ecosia\.org$/, 'ecosia'], [/(^|\.)yandex\.[a-z.]+$/, 'yandex'],
+      [/^search\.brave\.com$/, 'brave']
+    ];
+    var SOCIAL = [
+      [/(^|\.)instagram\.com$/, 'instagram'], [/(^|\.)facebook\.com$/, 'facebook'], [/(^|\.)fb\.me$/, 'facebook'],
+      [/(^|\.)tiktok\.com$/, 'tiktok'], [/^(t\.co|x\.com|twitter\.com)$/, 'x'], [/(^|\.)linkedin\.com$/, 'linkedin'],
+      [/(^|\.)threads\.(net|com)$/, 'threads'], [/(^|\.)pinterest\.[a-z.]+$/, 'pinterest'], [/(^|\.)youtube\.com$/, 'youtube']
+    ];
+    var i;
+    for (i = 0; i < SEARCH.length; i++) if (SEARCH[i][0].test(host)) return { utm_source: SEARCH[i][1], utm_medium: 'organic' };
+    for (i = 0; i < SOCIAL.length; i++) if (SOCIAL[i][0].test(host)) return { utm_source: SOCIAL[i][1], utm_medium: 'social' };
+    return { utm_source: host.slice(0, 100), utm_medium: 'referral' };
+  }
   // Google's click ID is kept beyond this page only after Accept. Before
   // that it stays in memory and in the links on this page.
   if (Object.keys(click).length) {
@@ -101,10 +141,12 @@
     gtag('set', 'url_passthrough', true);
     if (consent === 'granted') gtag('consent', 'update', ALL('granted'));
     gtag('js', new Date());
-    gtag('config', ADS_ID, { linker: { domains: [BOOKING_HOST], decorate_forms: false } });
+    var linker = { linker: { domains: [BOOKING_HOST], decorate_forms: false } };
+    if (gaId) gtag('config', gaId, linker);
+    if (adsId) gtag('config', adsId, linker);
     var s = document.createElement('script');
     s.async = true;
-    s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(ADS_ID);
+    s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(gaId || adsId);
     document.head.appendChild(s);
   }
 
@@ -132,10 +174,38 @@
     hideBanner();
   }
 
+  // ── 3. Clicks that show intent, for GA4 ─────────────────────────────────
+  // The pages name their buttons with data-track (the event) and
+  // data-track-label (which button). Links without one are recognised by
+  // where they go.
+  function trackClicks() {
+    if (!gaId) return;
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a) return;
+      var href = a.getAttribute('href') || '';
+      var name = a.getAttribute('data-track');
+      if (!name) {
+        if (href.indexOf(BOOKING_HOST) !== -1 && !/\/reservation/.test(href)) name = 'reserve_click';
+        else if (/^tel:/i.test(href)) name = 'call_click';
+        else if (/^mailto:/i.test(href)) name = 'email_click';
+        else if (/google\.[a-z.]+\/maps|maps\.google|maps\.app\.goo\.gl|maps\.apple/i.test(href)) name = 'directions_click';
+        else if (/instagram\.com|facebook\.com|tiktok\.com/i.test(href)) name = 'social_click';
+      }
+      if (!/^[a-z_]{3,40}$/.test(name || '')) return;
+      gtag('event', name, {
+        send_to: gaId,
+        button: (a.getAttribute('data-track-label') || '').slice(0, 60) || undefined,
+        page_language: greek ? 'el' : 'en',
+        transport_type: 'beacon'
+      });
+    }, true);
+  }
+
   // ── The banner ──────────────────────────────────────────────────────────
   var TEXT = greek
     ? {
-        body: 'Το Anthes χρησιμοποιεί cookies της Google για να ξέρει ποιες διαφημίσεις του φέρνουν κρατήσεις. Κανένα cookie της Google δεν μπαίνει αν δεν το αποδεχτείτε.',
+        body: 'Χρησιμοποιούμε cookies για στατιστικά και διαφήμιση.',
         more: 'Περισσότερα',
         moreHref: '/el/cookies/',
         reject: 'Απόρριψη',
@@ -143,8 +213,8 @@
         label: 'Cookies'
       }
     : {
-        body: 'Anthes uses Google cookies to learn which of its ads bring bookings. No Google cookie is set unless you accept.',
-        more: 'More',
+        body: 'We use cookies for statistics and advertising.',
+        more: 'More info',
         moreHref: '/cookies/',
         reject: 'Reject',
         accept: 'Accept',
@@ -253,6 +323,7 @@
   ready(function () {
     decorateLinks();
     if (!adsOn) return;
+    trackClicks();
     showSettingsLinks();
     if (consent === 'unanswered') showBanner();
   });
