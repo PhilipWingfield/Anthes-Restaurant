@@ -19,7 +19,7 @@
 (function () {
   'use strict';
 
-  var ADS_ID = ''; // e.g. 'AW-123456789'
+  var ADS_ID = 'AW-18134869518';
 
   var BOOKING_HOST = 'anthes.e-maitr.com';
   var CONSENT_KEY = 'anthes_ads_consent';
